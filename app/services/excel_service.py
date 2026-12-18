@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import calendar
 import os
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -197,6 +199,43 @@ def _write_month_workbook(target: Path, entries: list[ExpenseEntry]) -> None:
             temp_path.unlink(missing_ok=True)
 
 
+def _month_date_bounds(year: int, month: int) -> tuple[date, date]:
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, 1), date(year, month, last_day)
+
+
+def _fetch_validated_month_entries(db: Session, year: int, month: int) -> list[ExpenseEntry]:
+    start_date, end_date = _month_date_bounds(year, month)
+    return (
+        db.query(ExpenseEntry)
+        .options(joinedload(ExpenseEntry.user))
+        .filter(
+            ExpenseEntry.status == ExpenseStatus.validated,
+            ExpenseEntry.expense_date >= start_date,
+            ExpenseEntry.expense_date <= end_date,
+        )
+        .order_by(ExpenseEntry.expense_date.asc(), ExpenseEntry.id.asc())
+        .all()
+    )
+
+
+async def build_month_sheet_from_db(
+    db: Session,
+    year: int,
+    month: int,
+    exports_dir: str | Path | None = None,
+) -> Path | None:
+    """Rebuild Expenses_YYYY_MM.xlsx from validated DB rows when local disk cache is empty."""
+    async with get_excel_lock():
+        entries = _fetch_validated_month_entries(db, year, month)
+        if not entries:
+            return None
+        base_dir = Path(exports_dir if exports_dir is not None else settings.EXPORTS_DIR)
+        target = base_dir / f"Expenses_{year:04d}_{month:02d}.xlsx"
+        _write_month_workbook(target, entries)
+        return target
+
+
 async def sync_pending_entries(
     db: Session,
     triggered_by: SyncTrigger,
@@ -227,6 +266,11 @@ async def sync_pending_entries(
         for yyyy_mm in sorted(grouped.keys()):
             month_entries = grouped[yyyy_mm]
             target = base_dir / f"Expenses_{yyyy_mm}.xlsx"
+            if not target.exists():
+                year_str, month_str = yyyy_mm.split("_")
+                month_entries = _fetch_validated_month_entries(
+                    db, int(year_str), int(month_str)
+                )
             _write_month_workbook(target, month_entries)
             written_paths.append(target)
             filenames.append(target.name)

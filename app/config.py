@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import os
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,8 +48,14 @@ class Settings(BaseSettings):
 
     UNREGISTERED_REPLY_ENABLED: bool = False
     EMPLOYEE_INVITE_CODE: str = ""
+    CRON_SECRET: str = ""
     DRY_RUN_WHATSAPP: bool = True
     DEV_SIMULATION_MODE: bool = True
+
+    @property
+    def is_serverless(self) -> bool:
+        """True when running inside Vercel's serverless runtime."""
+        return bool(os.environ.get("VERCEL"))
 
     @field_validator("DEFAULT_CURRENCY", mode="before")
     @classmethod
@@ -57,6 +64,15 @@ class Settings(BaseSettings):
             return "USD"
         cleaned = str(value).strip().upper()
         return cleaned or "USD"
+
+    @model_validator(mode="after")
+    def _adjust_serverless_dirs(self) -> "Settings":
+        if self.is_serverless:
+            if self.DATA_DIR in {"./data", "data"}:
+                self.DATA_DIR = "/tmp/data"
+            if self.EXPORTS_DIR in {"./exports", "exports"}:
+                self.EXPORTS_DIR = "/tmp/exports"
+        return self
 
 
 settings = Settings()

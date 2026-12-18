@@ -193,15 +193,26 @@ async def receive_webhook(
                     except ValueError:
                         sender_name = None
 
-                background_tasks.add_task(
-                    _bg_process_message,
-                    sender_phone=msg.from_phone,
-                    wamid=msg.id,
-                    text=text,
-                    source_type=source_type,
-                    media_id=media_id,
-                    unsupported=unsupported,
-                    sender_name=sender_name,
-                )
+                if settings.is_serverless:
+                    await _bg_process_message(
+                        sender_phone=msg.from_phone,
+                        wamid=msg.id,
+                        text=text,
+                        source_type=source_type,
+                        media_id=media_id,
+                        unsupported=unsupported,
+                        sender_name=sender_name,
+                    )
+                else:
+                    background_tasks.add_task(
+                        _bg_process_message,
+                        sender_phone=msg.from_phone,
+                        wamid=msg.id,
+                        text=text,
+                        source_type=source_type,
+                        media_id=media_id,
+                        unsupported=unsupported,
+                        sender_name=sender_name,
+                    )
 
     return {"status": "ok"}

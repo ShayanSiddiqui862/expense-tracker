@@ -69,12 +69,14 @@ def build_engine(database_url: str | None = None) -> Engine:
 
         return eng
 
+    pool_size = 3 if settings.is_serverless else 15
+    max_overflow = 5 if settings.is_serverless else 15
     return create_engine(
         url,
         pool_pre_ping=True,
         pool_recycle=300,
-        pool_size=15,
-        max_overflow=15,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
         pool_timeout=60,
         connect_args={
             "connect_timeout": 10,

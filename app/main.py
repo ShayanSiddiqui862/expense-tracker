@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 import app.database as database
-from app.api import simulator, webhook
+from app.api import cron, simulator, webhook
+from app.config import settings
 from app.services import scheduler, whatsapp
 
 
@@ -14,11 +15,14 @@ from app.services import scheduler, whatsapp
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize database and start/stop APScheduler around application lifespan."""
     database.init_db()
-    scheduler.start_scheduler()
+    started_scheduler = not settings.is_serverless
+    if started_scheduler:
+        scheduler.start_scheduler()
     try:
         yield
     finally:
-        scheduler.shutdown_scheduler()
+        if started_scheduler:
+            scheduler.shutdown_scheduler()
         await whatsapp.close_http_client()
 
 
@@ -29,6 +33,13 @@ app = FastAPI(
 
 app.include_router(webhook.router)
 app.include_router(simulator.router)
+app.include_router(cron.router)
+
+
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Lightweight root status endpoint."""
+    return {"status": "ok", "service": "WhatsApp AI Monthly Expense Tracker"}
 
 
 @app.get("/health")

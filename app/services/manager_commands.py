@@ -188,6 +188,11 @@ async def handle_command(db: Session, user: User, text: str) -> None:
             yyyy_mm = f"{m.group(1)}-{m.group(2)}"
 
         target = Path(settings.EXPORTS_DIR) / f"Expenses_{yyyy_mm.replace('-', '_')}.xlsx"
+        if not target.is_file():
+            yr, mo = (int(part) for part in yyyy_mm.split("-"))
+            rebuilt = await excel_service.build_month_sheet_from_db(db, yr, mo)
+            if rebuilt is not None:
+                target = rebuilt
         if target.is_file():
             await whatsapp.upload_and_send_document(
                 user.phone_number,
